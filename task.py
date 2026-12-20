@@ -17,6 +17,10 @@ SHELF_THICK = 0.02
 APPROACH = 0.15         # approach / retreat height above pick & place points
 FPS = 30
 
+# Default camera (degrees) used by the GUI
+CAM_ELEV = 16
+CAM_AZIM = 105
+
 
 @dataclass
 class Shelf:
@@ -52,6 +56,48 @@ def place_point(i):
 
 def above(p, dz=APPROACH):
     return p + np.array([0.0, 0.0, dz])
+
+
+# ----------------------------------------------------------------------------
+# Collision clearance between the arm and the work cell
+# ----------------------------------------------------------------------------
+SHELF_RADIUS = SHELF_SIZE / 2 + 0.02   # hexagonal board, treated as a cylinder
+COLUMN_RADIUS = 0.015                  # shelf support column
+LINK_RADIUS = 0.025                    # links treated as 50 mm diameter capsules
+_LINK_NAMES = ["upper arm", "forearm", "wrist/tool"]
+
+
+def _dist_to_board(p, s):
+    dr = max(np.hypot(p[0] - s.centre[0], p[1] - s.centre[1]) - SHELF_RADIUS, 0.0)
+    dz = max(s.height - SHELF_THICK - p[2], 0.0, p[2] - s.height)
+    return np.hypot(dr, dz)
+
+
+def _dist_to_column(p, s):
+    z0, z1 = 0.08, s.height - SHELF_THICK
+    dz = max(z0 - p[2], 0.0, p[2] - z1)
+    return np.hypot(np.hypot(p[0] - s.centre[0], p[1] - s.centre[1]), dz) - COLUMN_RADIUS
+
+
+def clearance(q, samples=24):
+    """
+    Smallest gap (m) between the arm links (upper arm, forearm, wrist/tool,
+    modelled as capsules) and every shelf board, shelf column and the floor.
+    Returns (gap, description). A negative gap would mean a collision.
+    """
+    P = [T[:3, 3] for T in robot.fk_all(q)]
+    best, what = np.inf, ""
+    for k, (a, b) in enumerate([(P[2], P[3]), (P[3], P[4]), (P[4], P[5])]):
+        for t in np.linspace(0.0, 1.0, samples):
+            p = a + (b - a) * t
+            for s in SHELVES:
+                for d, part in ((_dist_to_board(p, s), "board"), (_dist_to_column(p, s), "column")):
+                    d -= LINK_RADIUS
+                    if d < best:
+                        best, what = d, f"{_LINK_NAMES[k]} - {s.name.split(' (')[0]} {part}"
+            if k < 2 and p[2] - LINK_RADIUS < best:      # tool is meant to reach the floor
+                best, what = p[2] - LINK_RADIUS, f"{_LINK_NAMES[k]} - floor"
+    return best, what
 
 
 @dataclass

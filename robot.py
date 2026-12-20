@@ -165,6 +165,73 @@ def within_limits(q, tol=1e-9):
 
 
 # ----------------------------------------------------------------------------
+# Jacobian, manipulability and singularities
+# ----------------------------------------------------------------------------
+def jacobian(q):
+    """
+    Geometric Jacobian (6 x 5) of the tool frame, built from the D-H frames:
+      revolute joint i :  Jv = z(i-1) x (o_tool - o(i-1)),  Jw = z(i-1)
+      prismatic joint i:  Jv = z(i-1),                      Jw = 0
+    Maps joint rates [th1', d2', th3', th4', th5'] to the tool's linear and
+    angular velocity [vx, vy, vz, wx, wy, wz].
+    """
+    T = fk_all(q)
+    o_tool = T[-1][:3, 3]
+    J = np.zeros((6, 5))
+    for i, (jtype, *_rest) in enumerate(DH):
+        z, o = T[i][:3, 2], T[i][:3, 3]
+        if jtype == "R":
+            J[:3, i] = np.cross(z, o_tool - o)
+            J[3:, i] = z
+        else:
+            J[:3, i] = z
+    return J
+
+
+def task_jacobian(q):
+    """
+    4 x 5 Jacobian of the task actually used here: tool position (x, y, z)
+    plus tool pitch (theta3 + theta4 + theta5). One column more than rows, so
+    the arm is kinematically redundant by one degree of freedom.
+    """
+    return np.vstack([jacobian(q)[:3], [0.0, 0.0, 1.0, 1.0, 1.0]])
+
+
+def manipulability(q):
+    """Yoshikawa manipulability w = sqrt(det(J J^T)); w -> 0 at a singularity."""
+    J = task_jacobian(q)
+    return float(np.sqrt(max(np.linalg.det(J @ J.T), 0.0)))
+
+
+def velocity_ellipsoid(q):
+    """Principal axes (columns) and lengths of the tool's linear-velocity ellipsoid."""
+    Jv = jacobian(q)[:3]
+    vals, vecs = np.linalg.eigh(Jv @ Jv.T)
+    return vecs, np.sqrt(np.clip(vals, 0.0, None))
+
+
+def _reference_manipulability(n=4000, seed=1):
+    """Largest w found over random poses - used to scale the on-screen gauge."""
+    rng = np.random.default_rng(seed)
+    qs = rng.uniform(LIMITS[:, 0], LIMITS[:, 1], size=(n, 5))
+    return max(manipulability(q) for q in qs)
+
+
+W_REF = _reference_manipulability()
+
+
+def singularity_note(q):
+    """Human-readable reason when the arm is near one of its singularities."""
+    notes = []
+    if abs(np.sin(q[3])) < 0.12:
+        notes.append("elbow straight (theta4 ~ 0)")
+    wrist = fk_all(q)[4][:3, 3]
+    if np.hypot(wrist[0], wrist[1]) < 0.08:
+        notes.append("wrist over waist axis")
+    return "; ".join(notes)
+
+
+# ----------------------------------------------------------------------------
 # Trajectory generation
 # ----------------------------------------------------------------------------
 def quintic(s):

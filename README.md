@@ -2,7 +2,7 @@
 
 **Video demonstration:** [YouTube – R-P-R-R-R manipulator pick-and-place simulation](https://youtu.be/REPLACE_WITH_VIDEO_ID)
 
-A 5-DOF industrial "column" manipulator, modelled with Denavit–Hartenberg parameters and simulated in Python. It picks up three blocks from the floor and places each one on a different shelf. The shelves are at 0.35 m, 0.75 m and 1.15 m, spread around the robot. The simulation is a 3D stick-figure model with animated trajectories. Analytic inverse kinematics is used for every target.
+A 5-DOF industrial "column" manipulator, modelled with Denavit–Hartenberg parameters and simulated in Python. It picks up three blocks from the floor and places each one on a different shelf. The shelves are at 0.35 m, 0.75 m and 1.15 m, spread around the robot. The simulation is an animated 3D stick-figure model built with matplotlib, with live readouts of the D-H parameters, joint positions, manipulability and clearance. It uses closed-form inverse kinematics for every target, a Jacobian-based singularity monitor, and an arm-to-shelf collision clearance check.
 
 ![simulation screenshot](docs/screenshot.png)
 
@@ -46,7 +46,7 @@ Bold entries are the joint variables. Home pose: q = [0°, 0.40 m, 60°, −110�
 | Item | Position (x, y) m | Height (m) |
 |---|---|---|
 | Block 1 (red) on the floor   | (0.72, −0.28) | 0 |
-| Block 2 (teal) on the floor  | (0.48, −0.58) | 0 |
+| Block 2 (blue) on the floor  | (0.48, −0.58) | 0 |
 | Block 3 (yellow) on the floor | (0.12, −0.74) | 0 |
 | Shelf 1 – low  | (0.66, 0.36)  | 0.35 |
 | Shelf 2 – mid  | (0.10, 0.76)  | 0.75 |
@@ -76,7 +76,26 @@ If a target is out of reach or breaks a joint limit, the solver raises an error 
 * **Cartesian straight-line moves** (the final approach to a block or shelf and the retreat from it) solve the IK at every frame, so the gripper goes straight down and straight up.
 * Each block's cycle is: move above the block → descend → grip → lift → move above the shelf → lower → release → retreat.
 
-## 5. Running the code
+## 5. Jacobian, manipulability and singularities
+
+The program builds the **geometric Jacobian** (6 × 5) from the D-H frames. For a revolute joint i, its column is `[z(i−1) × (o_tool − o(i−1)); z(i−1)]`. For the prismatic joint it is `[z(i−1); 0]`. The Jacobian maps joint speeds to the speed of the tool.
+
+* The task uses 4 values (tool position plus tool pitch), so the **task Jacobian** is 4 × 5. Its rank shows whether the arm can still move the tool in every direction it needs.
+* **Manipulability** `w = √det(J Jᵀ)` (Yoshikawa) measures how far the arm is from a singularity. It is shown as a live gauge and a time plot, as a percentage of the largest value found over the workspace.
+* The program detects two singularities of this arm and names them on screen:
+  * **Elbow straight** (θ4 ≈ 0): the shoulder, elbow and wrist are in line, so the tool cannot move along the arm.
+  * **Wrist over the waist axis**: the waist rotation no longer moves the tool.
+* The **velocity ellipsoid** (from the eigenvectors and eigenvalues of `Jv Jvᵀ`) is drawn around the gripper. It shows the directions in which the tool can move easily, and it flattens as the arm nears a singularity.
+* The video drives the arm towards the straight-elbow singularity, where w drops to about 5% and the warning appears. During the real task w stays between 48% and 66%, so the planned motion is always well conditioned.
+
+## 6. Collision clearance
+
+On every frame the program measures the smallest gap between the arm and the work cell. The upper arm, forearm and wrist are treated as 50 mm diameter capsules. The shelf boards are treated as cylinders, the shelf columns as thin rods, and the floor as a plane.
+
+* The panel shows the gap in millimetres and names the closest pair (for example "wrist/tool – Shelf 3 board"). It turns orange if the gap falls below 30 mm. A time plot tracks it alongside the manipulability.
+* Over the whole task the smallest gap is **35 mm**. That happens while a block is being lowered onto a shelf, where the block itself sits between the tool and the board. The arm never touches a shelf or the floor.
+
+## 7. Running the code
 
 Requires Python 3.9+.
 
@@ -86,25 +105,34 @@ pip install -r requirements.txt
 python simulator.py                           # interactive 3D simulator
 ```
 
+The window shows the 3D work cell on the left, with x, y, z axes in metres. Each shelf's rim matches the colour of the block that goes on it. Two time plots underneath show the last 20 seconds. The sidebar on the right holds the live readouts and the controls.
+
 **Interactive simulator controls**
 
 * `Home`, `Floor`, `Shelf 1`, `Shelf 2`, `Shelf 3` – the robot moves to that required position, using the IK solution for it.
 * `Run full task` – animates the complete pick-and-place of all three blocks.
 * `Reset` – puts the blocks back on the floor.
-* `Show D-H frames` – shows or hides the coordinate frame of every link.
-* The side panel shows the live D-H table, the joint values, the TCP position from forward kinematics, and a plot of the joint trajectories.
+* `D-H frames` and `Velocity ellipsoid` checkboxes – show or hide those overlays.
+* Sidebar readouts:
+  * the live D-H table;
+  * each joint's position within its limits;
+  * the tool position, manipulability, minimum clearance and closest pair, and a singularity status line;
+  * a task list showing whether each block is on the floor, in the gripper or placed.
+* The camera is fixed at one viewing angle and the toolbar has no Pan tool. Moving the view would force a full redraw of the window, which is slow; keeping it fixed lets the animation redraw only the parts that change, so it runs smoothly.
 
-## 6. Features beyond the brief
+## 8. Features beyond the brief
 
 * Closed-form inverse kinematics, with the redundant prismatic joint resolved automatically
+* Geometric Jacobian, manipulability gauge, singularity detection and the velocity ellipsoid
+* Arm-to-shelf collision clearance checked on every frame
 * Straight-line Cartesian approach and retreat, with IK solved every frame
-* Quintic trajectory profiles and a live joint-trajectory plot
+* Quintic trajectory profiles, with live plots of the joints, manipulability and clearance
 * Joint-limit checking on every IK solution
 
-## 7. Files
+## 9. Files
 
 | File | Contents |
 |---|---|
-| `robot.py` | D-H table, forward kinematics, inverse kinematics, trajectory functions |
-| `task.py` | Work cell layout (blocks and shelves) and the pick-and-place motion plan |
+| `robot.py` | D-H table, forward and inverse kinematics, Jacobian, manipulability, trajectory functions |
+| `task.py` | Work cell layout (blocks and shelves), collision clearance, and the motion plans |
 | `simulator.py` | 3D visualisation and button GUI |
