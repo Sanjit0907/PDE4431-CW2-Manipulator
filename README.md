@@ -1,6 +1,6 @@
 # PDE4431 Coursework 2 – Industrial Manipulator Kinematics Modelling
 
-**Video demonstration:** [YouTube – R-P-R-R-R manipulator pick-and-place simulation](https://youtu.be/REPLACE_WITH_VIDEO_ID)
+**Video demonstration:** [YouTube – R-P-R-R-R manipulator pick-and-place simulation](https://youtu.be/RmjcBqoXOoI)
 
 A 5-DOF industrial "column" manipulator, modelled with Denavit–Hartenberg parameters and simulated in Python. It picks up three blocks from the floor and places each one on a different shelf. The shelves are at 0.35 m, 0.75 m and 1.15 m, spread around the robot. The simulation is an animated 3D stick-figure model built with matplotlib, with live readouts of the D-H parameters, joint positions, manipulability and clearance. It uses closed-form inverse kinematics for every target, a Jacobian-based singularity monitor, and an arm-to-shelf collision clearance check.
 
