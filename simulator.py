@@ -39,6 +39,9 @@ JOINT_COLOURS = ["#4e79a7", "#f28e2b", "#59a14f", "#e15759", "#76b7b2"]
 BLOCK_COLOURS = ["#e15759", "#4e79a7", "#edc948"]
 JOINT_NAMES = ["Waist", "Lift", "Shoulder", "Elbow", "Wrist"]
 
+# drawing order of the 3D view, back to front
+Z_FLOOR, Z_POST, Z_BOARD, Z_BLOCK, Z_ROBOT = 1, 2, 3, 4, 5
+
 matplotlib.rcParams.update({
     "font.family": ["Segoe UI", "DejaVu Sans"],
     "font.size": 9,
@@ -146,19 +149,25 @@ class RobotView:
         ax.set_zticks([0, 0.5, 1.0])
         ax.tick_params(labelsize=7, pad=0)
 
+        # Fixed drawing order. matplotlib's automatic 3D ordering sorts whole objects
+        # by their average depth, which painted the wide shelf boards over the blocks
+        # standing on them; layering explicitly keeps every block visibly on its shelf.
+        ax.computed_zorder = False
+
         # reach limit and floor positions
         th = np.linspace(0, 2 * np.pi, 120)
         reach = robot.L_UPPER + robot.L_FORE
-        ax.plot(reach * np.cos(th), reach * np.sin(th), 0 * th, "--", color="#b8c0ca", lw=0.8)
+        ax.plot(reach * np.cos(th), reach * np.sin(th), 0 * th, "--", color="#b8c0ca", lw=0.8,
+                zorder=Z_FLOOR)
         for i, (x, y) in enumerate(task.FLOOR_BLOCKS):
             h = task.BLOCK / 2 + 0.012
             ax.plot([x - h, x + h, x + h, x - h, x - h], [y - h, y - h, y + h, y + h, y - h],
-                    [0.001] * 5, color=BLOCK_COLOURS[i], lw=0.9, alpha=0.7)
+                    [0.001] * 5, color=BLOCK_COLOURS[i], lw=0.9, alpha=0.7, zorder=Z_FLOOR)
 
         # robot base plate
         ax.add_collection3d(Poly3DCollection(box_faces((0, 0), 0, 0.22, 0.22, 0.02),
                                              facecolor="#cbd2d9", edgecolor="#7b8794",
-                                             linewidths=0.6))
+                                             linewidths=0.6, zorder=Z_FLOOR))
 
         # shelves: round board on a single post with a base plate
         r = task.SHELF_SIZE / 2
@@ -167,15 +176,15 @@ class RobotView:
             z1, z0 = s.height, s.height - task.SHELF_THICK
             ax.add_collection3d(Poly3DCollection(disc_faces(cx, cy, r, z0, z1),
                                                  facecolor="#d9dde3", edgecolor="none",
-                                                 alpha=0.95))
+                                                 alpha=0.95, zorder=Z_BOARD))
             t = np.linspace(0, 2 * np.pi, 60)
             ax.plot(cx + r * np.cos(t), cy + r * np.sin(t), np.full(60, z1),
-                    color=BLOCK_COLOURS[i], lw=1.8)
+                    color=BLOCK_COLOURS[i], lw=1.8, zorder=Z_BOARD + 0.1)
             ax.plot([cx, cx], [cy, cy], [0.015, z0], color="#7b8794", lw=3,
-                    solid_capstyle="butt")
+                    solid_capstyle="butt", zorder=Z_POST)
             ax.add_collection3d(Poly3DCollection(box_faces((cx, cy), 0, 0.12, 0.12, 0.015),
                                                  facecolor="#cbd2d9", edgecolor="#7b8794",
-                                                 linewidths=0.5))
+                                                 linewidths=0.5, zorder=Z_POST))
             u = s.centre / np.linalg.norm(s.centre)          # label on the far side
             lx, ly = s.centre + u * (r + 0.07)
             ax.text(lx, ly, z1 + 0.01, f"Shelf {i + 1}\n{s.height:.2f} m", ha="center",
@@ -183,20 +192,24 @@ class RobotView:
 
     def _build_robot(self):
         ax = self.ax
-        self.links = [ax.plot([], [], [], color=c, lw=w, solid_capstyle="round", zorder=5)[0]
+        self.links = [ax.plot([], [], [], color=c, lw=w, solid_capstyle="round", zorder=Z_ROBOT)[0]
                       for c, w in zip(ROBOT_COLOURS, ROBOT_WIDTHS)]
         self.joints = ax.plot([], [], [], "o", mfc="white", mec="#3e4c59", mew=1.8, ms=8,
-                              zorder=10)[0]
-        self.fingers = [ax.plot([], [], [], color="#3e4c59", lw=3)[0] for _ in range(2)]
+                              zorder=Z_ROBOT + 2)[0]
+        self.fingers = [ax.plot([], [], [], color="#3e4c59", lw=3, zorder=Z_ROBOT + 1)[0]
+                        for _ in range(2)]
         # one line per axis colour for all six D-H frames (segments split by NaN)
-        self.triads = [ax.plot([], [], [], color=c, lw=1.0)[0]
+        self.triads = [ax.plot([], [], [], color=c, lw=1.0, zorder=Z_ROBOT + 1)[0]
                        for c in ("#e03131", "#2f9e44", "#1971c2")]
-        self.ellipse = ax.plot([], [], [], color=ACCENT, lw=1.0, alpha=0.8)[0]
-        self.trail_line = ax.plot([], [], [], color=ACCENT, lw=1.0, alpha=0.35)[0]
+        self.ellipse = ax.plot([], [], [], color=ACCENT, lw=1.0, alpha=0.8,
+                               zorder=Z_ROBOT + 1)[0]
+        self.trail_line = ax.plot([], [], [], color=ACCENT, lw=1.0, alpha=0.35,
+                                  zorder=Z_BLOCK + 0.5)[0]
         self.block_polys = []
         for c in BLOCK_COLOURS:
             p = Poly3DCollection(box_faces((0, 0), 0, task.BLOCK, task.BLOCK, task.BLOCK),
-                                 facecolor=c, edgecolor="#3e4c59", linewidths=0.5)
+                                 facecolor=c, edgecolor="#3e4c59", linewidths=0.5,
+                                 zorder=Z_BLOCK)
             ax.add_collection3d(p)
             self.block_polys.append(p)
 
